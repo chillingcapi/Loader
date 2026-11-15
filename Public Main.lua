@@ -1,11 +1,24 @@
 -- public
 
-if (game.CreatorId == 12851171 or game.CreatorId == 15564363) then 
+local Evenesce2 = {
+    [12851171] = true,
+    [15564363] = true,
+    [17347863] = true,
+    [35566755] = true,
+}
+
+local Evenesce3 = {
+    [7523287] = true,
+    [8407093] = true,
+    [35845070] = true,
+}
+
+if (Evenesce2[game.CreatorId]) then
     loadstring(game:HttpGet("https://api.luarmor.net/files/v4/loaders/cc60cfe2aea52425a64c77e36e611e6d.lua"))()
     return
 end
 
-if (game.CreatorId == 7523287 or game.CreatorId == 8407093) then
+if (Evenesce3[game.CreatorId]) then
     loadstring(game:HttpGet("https://api.luarmor.net/files/v4/loaders/8c61850aeb29d0f011522329cfb15b77.lua"))()
     return
 end
