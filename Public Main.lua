@@ -11,6 +11,7 @@ local Evenesce3 = {
     [7523287] = true,
     [8407093] = true,
     [35845070] = true,
+    [991905923] = true,
 }
 
 if (Evenesce2[game.CreatorId]) then
