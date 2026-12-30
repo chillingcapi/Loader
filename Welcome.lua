@@ -141,11 +141,6 @@ local function Icon(Parent, Image, Size, Properties)
     return Make("ImageLabel", Parent, Properties)
 end
 
-local function OnHover(Button, Enter, Leave)
-    Connect(Button.MouseEnter, Enter)
-    Connect(Button.MouseLeave, Leave)
-end
-
 local FadeProperties = {
     Frame = { "BackgroundTransparency" },
     ScrollingFrame = { "BackgroundTransparency" },
@@ -180,6 +175,19 @@ local function FadeOut(Root, Info)
     EachFade(Root, function(Object, Property)
         Tween(Object, Info, { [Property] = 1 })
     end)
+end
+
+local function Remember(Root)
+    local Rests = {}
+    EachFade(Root, function(Object, Property, Rest)
+        table.insert(Rests, { Object, Property, Rest })
+    end)
+    return function(Info)
+        for _, Entry in Rests do
+            Entry[1][Entry[2]] = 1
+            Tween(Entry[1], Info, { [Entry[2]] = Entry[3] })
+        end
+    end
 end
 
 local function KeyName()
@@ -484,15 +492,22 @@ local SearchFeatures = {
     { "FOV Changer", "World  ›  Camera", Icons.World },
 }
 
-local function BuildSearch(Page)
-    local Found = Make("Frame", Page, {
+local function BuildSearch(Stage)
+    local ClosedWidth = OnPhone and 134 or 104
+    local GlassRest = OnPhone and UDim2.new(1, -20, 0, 21) or UDim2.fromOffset(22, 21)
+    local Token = 0
+
+    local Row = Panel(Stage, "Background", 14, {
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.new(0.5, 0, 0.5, 22),
         Size = UDim2.fromOffset(340, 60),
+        ClipsDescendants = true,
         Visible = false,
     })
-    local FoundCard = Panel(Found, "Background", 14, { Size = UDim2.fromScale(1, 1), ClipsDescendants = true })
-    local Light = Panel(FoundCard, "Accent", 14, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.8 })
+    local Light = Panel(Row, "Accent", 14, {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 0.8,
+    })
     local LightFade = Make("UIGradient", Light, {
         Rotation = -90,
         Transparency = NumberSequence.new({
@@ -502,185 +517,282 @@ local function BuildSearch(Page)
             NumberSequenceKeypoint.new(1, 1),
         }),
     })
-    local FoundName = Make("TextLabel", FoundCard, { Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -90, 1, 0), TextXAlignment = Enum.TextXAlignment.Left })
-    OffSwitch(FoundCard, UDim2.new(1, -18, 0.5, 0))
+    Make("TextLabel", Row, {
+        Position = UDim2.fromOffset(18, 0),
+        Size = UDim2.new(1, -90, 1, 0),
+        Text = "Fly",
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    OffSwitch(Row, UDim2.new(1, -18, 0.5, 0))
+    local ShowRow = Remember(Row)
 
-    local Pill = Make("TextButton", Page, {
+    local Keys = {}
+    if not OnPhone then
+        for Index, Entry in { { "CTRL", 84, -36 }, { "K", 60, 44 } } do
+            local Key = Panel(Stage, "Element", 15, {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.new(0.5, Entry[3], 0.5, 26),
+                Size = UDim2.fromOffset(Entry[2], 56),
+                BackgroundTransparency = 1,
+            })
+            Keys[Index] = {
+                Frame = Key,
+                Scale = Make("UIScale", Key, {}),
+                Stroke = Outline(Key, nil, 1),
+                Label = Make("TextLabel", Key, {
+                    Size = UDim2.fromScale(1, 1),
+                    Text = Entry[1],
+                    TextSize = 17,
+                    TextTransparency = 1,
+                }),
+            }
+        end
+    end
+
+    local Pill = Panel(Stage, "Element", 21, {
         AnchorPoint = Vector2.new(0.5, 0),
         Position = UDim2.new(0.5, 0, 0, 16),
-        Size = UDim2.fromOffset(OnPhone and 134 or 104, 42),
-        BackgroundTransparency = 0,
-        BackgroundColor3 = Theme["Element"],
+        Size = UDim2.fromOffset(ClosedWidth, 42),
         ClipsDescendants = true,
         ZIndex = 3,
     })
-    Round(Pill, 21)
     local PillStroke = Outline(Pill, nil, 1)
-    local Dot = Make("Frame", Pill, { Position = UDim2.fromOffset(16, 16), Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(85, 255, 12) })
+    local Dot = Make("Frame", Pill, {
+        Position = UDim2.fromOffset(16, 16),
+        Size = UDim2.fromOffset(10, 10),
+        BackgroundTransparency = 0,
+        BackgroundColor3 = Color3.fromRGB(85, 255, 12),
+    })
     Round(Dot, 5)
-    local Name = Make("TextLabel", Pill, { Position = UDim2.fromOffset(36, 0), Size = UDim2.fromOffset(60, 42), Text = "Vanta", TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left })
-    local Glass = Icon(Pill, Icons.Search, 15, { Position = OnPhone and UDim2.new(1, -20, 0, 21) or UDim2.fromOffset(22, 21), ImageTransparency = OnPhone and 0 or 1, ImageColor3 = Theme["Soft Text"] })
-    local Box = Make("TextBox", Pill, {
+    local Name = Make("TextLabel", Pill, {
+        Position = UDim2.fromOffset(36, 0),
+        Size = UDim2.fromOffset(60, 42),
+        Text = "Vanta",
+        TextSize = 15,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    local Glass = Icon(Pill, Icons.Search, 15, {
+        Position = GlassRest,
+        ImageTransparency = OnPhone and 0 or 1,
+        ImageColor3 = Theme["Soft Text"],
+    })
+    local Typed = Make("TextLabel", Pill, {
         Position = UDim2.fromOffset(42, 0),
         Size = UDim2.new(1, -56, 0, 42),
-        PlaceholderText = "Type fly",
-        PlaceholderColor3 = Theme["Dark Text 1"],
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTransparency = 1,
-        ClearTextOnFocus = false,
-        Visible = false,
     })
-    local Results = {}
-    local Opened, Lines = false, {}
+    local Caret = Make("Frame", Pill, {
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromOffset(43, 21),
+        Size = UDim2.fromOffset(2, 17),
+        BackgroundColor3 = Theme["Accent"],
+    })
 
-    local Close
-
-    local function Pick(Position)
-        local Entry = Results[Position]
-        if not Entry then
-            return
-        end
-        Close()
-        FoundName.Text = Entry[1]
-        Found.Visible = true
-        LightFade.Offset = Vector2.new(0, 0.62)
-        Found.Position = UDim2.new(0.5, 0, 0.5, ReducedMotion and 22 or 34)
-        Tween(Found, Motion.Settle, { Position = UDim2.new(0.5, 0, 0.5, 22) })
-        Tween(LightFade, ReducedMotion and TweenInfo.new(0) or Motion.Glow, { Offset = Vector2.new(0, -0.62) })
-    end
-
+    local Lines = {}
     for Position = 1, 3 do
-        local Line = Make("TextButton", Pill, {
+        local Line = Panel(Pill, "Hovered Element", 14, {
             Position = UDim2.fromOffset(6, 44 + (Position - 1) * 44),
             Size = UDim2.new(1, -12, 0, 42),
-            BackgroundColor3 = Theme["Hovered Element"],
             BackgroundTransparency = Position == 1 and 0 or 1,
             Visible = false,
         })
-        Round(Line, 14)
         Lines[Position] = {
-            Button = Line,
-            Icon = Icon(Line, Icons.Main, 16, { Position = UDim2.new(0, 20, 0.5, 0), ImageColor3 = Theme["Soft Text"] }),
-            Title = Make("TextLabel", Line, { RichText = true, Position = UDim2.fromOffset(40, 5), Size = UDim2.new(1, -48, 0, 16), TextXAlignment = Enum.TextXAlignment.Left }),
-            Path = Make("TextLabel", Line, { TextSize = 12, TextColor3 = Theme["Soft Text"], Position = UDim2.fromOffset(40, 21), Size = UDim2.new(1, -48, 0, 14), TextXAlignment = Enum.TextXAlignment.Left }),
+            Frame = Line,
+            Icon = Icon(Line, Icons.Main, 16, {
+                Position = UDim2.new(0, 20, 0.5, 0),
+                ImageColor3 = Theme["Soft Text"],
+            }),
+            Title = Make("TextLabel", Line, {
+                RichText = true,
+                Position = UDim2.fromOffset(40, 5),
+                Size = UDim2.new(1, -48, 0, 16),
+                TextXAlignment = Enum.TextXAlignment.Left,
+            }),
+            Path = Make("TextLabel", Line, {
+                TextSize = 12,
+                TextColor3 = Theme["Soft Text"],
+                Position = UDim2.fromOffset(40, 21),
+                Size = UDim2.new(1, -48, 0, 14),
+                TextXAlignment = Enum.TextXAlignment.Left,
+            }),
+            Show = Remember(Line),
         }
-        Connect(Line.Activated, function()
-            Pick(Position)
-        end)
-        OnHover(Line, function()
-            for Other, Entry in Lines do
-                Tween(Entry.Button, Motion.Quick, { BackgroundTransparency = Other == Position and 0 or 1 })
-            end
-        end, function() end)
     end
 
-    local function Resize(Info)
-        local Width = Opened and math.clamp(Box.TextBounds.X + 90, 270, 340) or (OnPhone and 134 or 104)
-        local Height = 42
-        if Opened and Box.Text ~= "" then
-            Height += math.max(#Results, 1) * 44 + 4
+    local PointerStart = UDim2.new(0.5, 190, 0, 196)
+    local Pointer = Make("ImageLabel", Stage, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = PointerStart,
+        Size = UDim2.fromOffset(OnPhone and 26 or 58, OnPhone and 26 or 58),
+        Image = OnPhone and "" or "rbxasset://textures/Cursors/KeyboardMouse/ArrowFarCursor.png",
+        ImageTransparency = 1,
+        BackgroundColor3 = Theme["Text"],
+        ZIndex = 6,
+    })
+    Round(Pointer, 13)
+    local PointerScale = Make("UIScale", Pointer, {})
+
+    local function ShowPointer(Shown)
+        Tween(Pointer, Motion.Quick, {
+            [OnPhone and "BackgroundTransparency" or "ImageTransparency"] = Shown and (OnPhone and 0.45 or 0) or 1,
+        })
+    end
+
+    local function ShowKeys(Shown)
+        for _, Key in Keys do
+            Tween(Key.Frame, Motion.Settle, { BackgroundTransparency = Shown and 0 or 1 })
+            Tween(Key.Stroke, Motion.Settle, { Transparency = Shown and 0 or 1 })
+            Tween(Key.Label, Motion.Settle, { TextTransparency = Shown and 0 or 1 })
         end
-        Tween(Pill, Info, { Size = UDim2.fromOffset(Width, Height) })
     end
 
-    local function Refresh()
-        local Query = Box.Text:lower():gsub("%s+", "")
-        table.clear(Results)
-        if Query ~= "" then
-            for _, Entry in SearchFeatures do
-                if #Results < 3 and Entry[1]:lower():gsub("%s+", ""):find(Query, 1, true) then
-                    table.insert(Results, Entry)
+    local function HoldKey(Key, Down)
+        Tween(Key.Scale, Motion.Quick, { Scale = Down and 0.92 or 1 })
+        Tween(Key.Frame, Motion.Quick, { BackgroundColor3 = Down and Theme["Accent"] or Theme["Element"] })
+        Tween(Key.Label, Motion.Quick, { TextColor3 = Down and OnAccent or Theme["Text"] })
+    end
+
+    local function Type(Text)
+        Typed.Text = Text
+        Tween(Caret, Motion.Quick, { Position = UDim2.fromOffset(44 + Typed.TextBounds.X / RootScale.Scale, 21) })
+        local Found = 0
+        for _, Entry in Text ~= "" and SearchFeatures or {} do
+            local From, To = Entry[1]:lower():find(Text, 1, true)
+            if From and Found < 3 then
+                Found += 1
+                local Line = Lines[Found]
+                Line.Icon.Image = Entry[3]
+                Line.Path.Text = Entry[2]
+                Line.Title.Text = Entry[1]:sub(1, From - 1) .. '<font color="#' .. Theme["Accent"]:ToHex() .. '">' .. Entry[1]:sub(From, To) .. "</font>" .. Entry[1]:sub(To + 1)
+                if not Line.Frame.Visible then
+                    Line.Frame.Visible = true
+                    Line.Show(Motion.Settle)
                 end
             end
         end
-        for Position, Line in Lines do
-            local Entry = Results[Position]
-            Line.Button.Visible = Entry ~= nil or Position == 1 and Query ~= ""
-            Line.Icon.Visible = Entry ~= nil
-            Line.Button.BackgroundTransparency = Position == 1 and Entry and 0 or 1
-            if Entry then
-                local From, To = Entry[1]:lower():find(Box.Text:lower(), 1, true)
-                Line.Icon.Image = Entry[3]
-                Line.Path.Text = Entry[2]
-                Line.Title.Text = From and Entry[1]:sub(1, From - 1) .. '<font color="#' .. Theme["Accent"]:ToHex() .. '">' .. Entry[1]:sub(From, To) .. "</font>" .. Entry[1]:sub(To + 1) or Entry[1]
-            else
-                Line.Title.Text = "Nothing here"
-                Line.Path.Text = "Try fly, esp or server"
-            end
+        for Position = Found + 1, 3 do
+            Lines[Position].Frame.Visible = false
         end
-        Resize(Motion.Settle)
+        Tween(Pill, Motion.Settle, { Size = UDim2.fromOffset(290, Found > 0 and 46 + Found * 44 or 42) })
     end
 
-    local function Open()
-        if Opened then
-            return
-        end
-        Opened = true
-        Found.Visible = false
-        Box.Text = ""
-        Box.Visible = true
-        Refresh()
+    local function OpenPill()
+        Type("")
         Tween(Dot, Motion.Quick, { BackgroundTransparency = 1 })
         Tween(Name, Motion.Quick, { TextTransparency = 1 })
         Tween(Glass, Motion.Settle, { ImageTransparency = 0, Position = UDim2.fromOffset(22, 21) })
-        Tween(Box, Motion.Quick, { TextTransparency = 0 })
-        Tween(PillStroke, Motion.Quick, { Transparency = 0 })
+        Tween(Typed, Motion.Quick, { TextTransparency = 0 })
+        Tween(Caret, Motion.Quick, { BackgroundTransparency = 0 })
+        Tween(PillStroke, Motion.Settle, { Transparency = 0 })
+    end
+
+    local function ClosePill()
+        Tween(Dot, Motion.Settle, { BackgroundTransparency = 0 })
+        Tween(Name, Motion.Settle, { TextTransparency = 0 })
+        Tween(Glass, Motion.Settle, { ImageTransparency = OnPhone and 0 or 1, Position = GlassRest })
+        Tween(Typed, Motion.Quick, { TextTransparency = 1 })
+        Tween(Caret, Motion.Quick, { BackgroundTransparency = 1 })
+        Tween(PillStroke, Motion.Settle, { Transparency = 1 })
+        Tween(Pill, Motion.Settle, { Size = UDim2.fromOffset(ClosedWidth, 42) })
+    end
+
+    local function Click()
+        Tween(PointerScale, Motion.Quick, { Scale = 0.8 })
+        task.wait(0.13)
+        Tween(PointerScale, Motion.Settle, { Scale = 1 })
+    end
+
+    local function MovePointer(Position)
+        Tween(Pointer, TweenInfo.new(ReducedMotion and 0 or 0.6, Quint, InOut), { Position = Position })
+    end
+
+    local function Rewind()
+        ShowPointer(false)
+        ShowKeys(false)
+        ClosePill()
+        for _, Key in Keys do
+            HoldKey(Key, false)
+        end
+        Row.Visible = false
+        PointerScale.Scale = 1
+    end
+
+    local function PlayOnce(Pause)
+        Rewind()
+        Pause(0.5)
+        Pointer.Position = PointerStart
+        if OnPhone then
+            ShowPointer(true)
+            MovePointer(UDim2.new(0.5, ClosedWidth / 2 - 20, 0, 38))
+            Pause(0.75)
+            Click()
+            ShowPointer(false)
+        else
+            ShowKeys(true)
+            Pause(0.7)
+            HoldKey(Keys[1], true)
+            Pause(0.22)
+            HoldKey(Keys[2], true)
+            Pause(0.28)
+            HoldKey(Keys[1], false)
+            HoldKey(Keys[2], false)
+            ShowKeys(false)
+        end
+        OpenPill()
+        Pause(0.7)
+        for Length = 1, 3 do
+            Type(("fly"):sub(1, Length))
+            Pause(0.32)
+        end
+        Pause(0.35)
+        Pointer.Position = PointerStart
+        ShowPointer(true)
+        MovePointer(UDim2.new(0.5, 20, 0, 84))
+        Pause(0.8)
+        Click()
+        Pause(0.08)
+        ShowPointer(false)
+        ClosePill()
+        LightFade.Offset = Vector2.new(0, 0.62)
+        Row.Position = UDim2.new(0.5, 0, 0.5, ReducedMotion and 22 or 36)
+        Row.Visible = true
+        ShowRow(Motion.Settle)
+        Tween(Row, Motion.Settle, { Position = UDim2.new(0.5, 0, 0.5, 22) })
+        Tween(LightFade, Motion.Glow, { Offset = Vector2.new(0, -0.62) })
+        Pause(2.4)
+        FadeOut(Row, Motion.Settle)
+        Pause(0.4)
+    end
+
+    local function Stop()
+        Token += 1
+    end
+
+    local function Play()
+        Token += 1
+        local Mine = Token
+        local function Pause(Time)
+            task.wait(Time)
+            if Mine ~= Token or not Stage.Parent then
+                coroutine.yield()
+            end
+        end
         task.spawn(function()
-            RunService.Heartbeat:Wait()
-            if Opened and Box.Parent then
-                Box:CaptureFocus()
+            while true do
+                PlayOnce(Pause)
             end
         end)
     end
 
-    Close = function()
-        if not Opened then
-            return
-        end
-        Opened = false
-        Box:ReleaseFocus()
-        Tween(Dot, Motion.Settle, { BackgroundTransparency = 0 })
-        Tween(Name, Motion.Settle, { TextTransparency = 0 })
-        Tween(Glass, Motion.Settle, { ImageTransparency = OnPhone and 0 or 1, Position = OnPhone and UDim2.new(1, -20, 0, 21) or UDim2.fromOffset(22, 21) })
-        Tween(PillStroke, Motion.Settle, { Transparency = 1 })
-        Box.Visible = false
-        Resize(Motion.Settle)
-    end
-
-    Connect(Pill.Activated, Open)
-    Connect(Box:GetPropertyChangedSignal("Text"), function()
-        if Opened then
-            Refresh()
-        end
-    end)
-    Connect(Box.FocusLost, function(Enter)
-        if Enter and Opened then
-            Pick(1)
-        end
-    end)
-    Connect(UserInputService.InputBegan, function(Input)
-        local Control = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
-        if Current ~= 2 or Closed then
-            return
-        elseif Input.KeyCode == Enum.KeyCode.K and Control then
-            if Opened then
-                Close()
-            else
-                Open()
-            end
-        elseif Input.KeyCode == Enum.KeyCode.Escape then
-            Close()
-        end
-    end)
-
-    return Close
+    return Play, Stop
 end
 
 local HelloText = OnPhone and "Tap the floating Vanta button to open and close the menu." or "Press " .. KeyLabel() .. " to open and close the menu whenever you want."
-local SearchText = OnPhone and "Tap the search icon at the top and type what you want. Try it here." or "Press CTRL + K and type what you want. Try it here, it takes you straight there."
+local SearchText = OnPhone and "Tap the search icon at the top and type what you want." or "Press CTRL + K and type what you want. It takes you straight there."
 
 local Badge = BuildHello(AddPage(1, "Welcome to Vanta", HelloText))
-local CloseSearch = BuildSearch(AddPage(2, "Find anything", SearchText))
+local PlaySearch, StopSearch = BuildSearch(AddPage(2, "Find anything", SearchText))
 
 local function HubWindow()
     return Hub and type(Hub.AllPages) == "table" and Hub.AllPages[1] and Hub.AllPages[1].Window
@@ -747,7 +859,11 @@ local function Go(Index)
     end
     local Direction = Index > Current and 1 or -1
     Current = Index
-    CloseSearch()
+    if Index == 2 then
+        PlaySearch()
+    else
+        StopSearch()
+    end
     MoveSpring(Shape.Page, Index - 1)
     ChangeNext(Index == 2 and "Open Vanta" or "Next", Index == 2 and 132 or 116, -14, Direction)
     ChangeBack(Index == 2 and "Back" or "Skip", 74, Index == 2 and -154 or -138, Direction)
@@ -763,6 +879,7 @@ function Welcome.Destroy()
     if not Gui.Parent then
         return
     end
+    StopSearch()
     Closed = true
     for _, Connection in Connections do
         Connection:Disconnect()
@@ -805,7 +922,7 @@ function Welcome.Finish()
     if type(Welcome.Done) == "function" then
         task.spawn(Welcome.Done)
     end
-    CloseSearch()
+    StopSearch()
     Shade.Modal = false
 
     local Window = HubWindow()
