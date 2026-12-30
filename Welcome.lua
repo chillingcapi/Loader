@@ -9,11 +9,11 @@ local TweenService = game:GetService("TweenService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 
-local Invite = "discord.gg/getvanta"
 local Hub = type(Environment.Library) == "table" and Environment.Library or nil
 local OnPhone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local Icons = {
+    Glow = "rbxassetid://97200190214791",
     Logo = "rbxassetid://81021255636553",
     Main = "rbxassetid://88960050838348",
     Esp = "rbxassetid://113295983123588",
@@ -21,13 +21,6 @@ local Icons = {
     Farm = "rbxassetid://86283958664356",
     Configs = "rbxassetid://87358885049469",
     Search = "rbxassetid://137050946252766",
-    Check = "rbxassetid://105359176465228",
-    Close = "rbxassetid://139582539051428",
-    Dots = "rbxassetid://83416852850307",
-    Play = "rbxassetid://78505438216680",
-    Autoload = "rbxassetid://128715374725322",
-    Plus = "rbxassetid://114921348829203",
-    Link = "rbxassetid://101810247707520",
 }
 
 local Theme = {
@@ -60,15 +53,15 @@ end
 local InterFont = Font.new("rbxassetid://12187365364", Enum.FontWeight.SemiBold)
 
 local Quint, Quad, Sine = Enum.EasingStyle.Quint, Enum.EasingStyle.Quad, Enum.EasingStyle.Sine
-local Out, InOut = Enum.EasingDirection.Out, Enum.EasingDirection.InOut
+local In, Out, InOut = Enum.EasingDirection.In, Enum.EasingDirection.Out, Enum.EasingDirection.InOut
 
 local Motion = {
-    Hover = TweenInfo.new(0.16, Quad, Out),
-    Quick = TweenInfo.new(0.14, Quad, Out),
-    Settle = TweenInfo.new(0.26, Quint, Out),
-    Page = TweenInfo.new(0.34, Quint, Out),
-    Morph = TweenInfo.new(0.55, Quint, Out),
-    Glow = TweenInfo.new(0.6, Sine, InOut),
+    Hover = TweenInfo.new(0.18, Quad, Out),
+    Quick = TweenInfo.new(0.16, Quad, Out),
+    Settle = TweenInfo.new(0.32, Quint, Out),
+    Fade = TweenInfo.new(0.4, Sine, Out),
+    Stamp = TweenInfo.new(0.26, Quad, In),
+    Glow = TweenInfo.new(0.7, Sine, InOut),
 }
 
 local ReducedMotion = false
@@ -76,32 +69,19 @@ pcall(function()
     ReducedMotion = GuiService.ReducedMotionEnabled
 end)
 
-local CardSize = Vector2.new(600, 424)
+local CardSize = Vector2.new(600, 366)
 local PillSize = Vector2.new(196, 45)
+local GlowRoom = 31
 
 local Welcome = {}
 local Connections = {}
-local StepConnections = {}
 local Closed = false
-local HiddenPill = {}
+local Current = 1
 
 local function Connect(Signal, Callback)
     local Connection = Signal:Connect(Callback)
     table.insert(Connections, Connection)
     return Connection
-end
-
-local function ConnectStep(Signal, Callback)
-    local Connection = Signal:Connect(Callback)
-    table.insert(StepConnections, Connection)
-    return Connection
-end
-
-local function ClearStep()
-    for _, Connection in StepConnections do
-        Connection:Disconnect()
-    end
-    table.clear(StepConnections)
 end
 
 local function Tween(Object, Info, Goal)
@@ -162,8 +142,8 @@ local function Icon(Parent, Image, Size, Properties)
 end
 
 local function OnHover(Button, Enter, Leave)
-    ConnectStep(Button.MouseEnter, Enter)
-    ConnectStep(Button.MouseLeave, Leave)
+    Connect(Button.MouseEnter, Enter)
+    Connect(Button.MouseLeave, Leave)
 end
 
 local FadeProperties = {
@@ -197,18 +177,9 @@ local function FadeIn(Root, Info)
 end
 
 local function FadeOut(Root, Info)
-    local Faded = {}
-    EachFade(Root, function(Object, Property, Rest)
-        table.insert(Faded, { Object, Property, Rest })
+    EachFade(Root, function(Object, Property)
         Tween(Object, Info, { [Property] = 1 })
     end)
-    return Faded
-end
-
-local function FadeBack(Faded, Info)
-    for _, Entry in Faded do
-        Tween(Entry[1], Info, { [Entry[2]] = Entry[3] })
-    end
 end
 
 local function KeyName()
@@ -228,10 +199,37 @@ local function KeyLabel()
     return (Name:gsub("(%l)(%u)", "%1 %2"))
 end
 
-local function MenuKeyPressed(Input)
-    local Name = KeyName()
-    return Input.KeyCode.Name == Name or Input.UserInputType.Name == Name
+local function Spring(Value, Speed, Damping)
+    return { Value = Value, Goal = Value, Velocity = 0, Speed = Speed, Damping = Damping }
 end
+
+local function MoveSpring(Target, Goal, Speed, Damping)
+    Target.Goal = Goal
+    Target.Speed = Speed or Target.Speed
+    Target.Damping = Damping or Target.Damping
+    if ReducedMotion then
+        Target.Value = Goal
+        Target.Velocity = 0
+    end
+end
+
+local function StepSpring(Target, Delta)
+    local Steps = math.max(1, math.ceil(Delta * 240))
+    local Slice = Delta / Steps
+    for _ = 1, Steps do
+        local Force = (Target.Goal - Target.Value) * Target.Speed ^ 2 - Target.Velocity * 2 * Target.Damping * Target.Speed
+        Target.Velocity += Force * Slice
+        Target.Value += Target.Velocity * Slice
+    end
+end
+
+local Shape = {
+    Width = Spring(PillSize.X, 18, 0.7),
+    Height = Spring(PillSize.Y, 18, 0.7),
+    Lift = Spring(0, 12, 1),
+    Scale = Spring(1, 14, 1),
+    Page = Spring(0, 13, 0.92),
+}
 
 local Gui = Make("ScreenGui", nil, {
     Name = "\0",
@@ -248,35 +246,58 @@ local Shade = Make("TextButton", Gui, {
     Modal = true,
 })
 
-local Card = Panel(Gui, "Background", 22, {
+local Root = Make("Frame", Gui, {
     AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(PillSize.X, PillSize.Y),
+    Visible = false,
+})
+local RootScale = Make("UIScale", Root, {})
+local StampScale = Make("NumberValue", nil, { Value = 1 })
+
+local Glow = Make("ImageLabel", Root, {
+    Position = UDim2.fromOffset(-GlowRoom, -GlowRoom),
+    Size = UDim2.new(1, GlowRoom * 2, 1, GlowRoom * 2),
+    Image = Icons.Glow,
+    ImageColor3 = Theme["Accent"],
+    ImageTransparency = 1,
+    ScaleType = Enum.ScaleType.Slice,
+    SliceCenter = Rect.new(99, 99, 101, 101),
+    SliceScale = 0.5,
+})
+
+local Card = Panel(Root, "Inline", 22, {
+    Size = UDim2.fromScale(1, 1),
     ClipsDescendants = true,
     Active = true,
+    ZIndex = 2,
 })
 local CardCorner = Card:FindFirstChildOfClass("UICorner")
 local CardStroke = Outline(Card)
-local CardScale = Make("UIScale", Card, {})
 
-local PillText = Make("Frame", Card, {
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(PillSize.X, PillSize.Y),
-})
-Round(Make("Frame", PillText, {
-    AnchorPoint = Vector2.new(0, 0.5),
-    Position = UDim2.new(0, 17, 0.5, 0),
-    Size = UDim2.fromOffset(10, 10),
-    BackgroundTransparency = 0,
-    BackgroundColor3 = Color3.fromRGB(85, 255, 12),
-}), 5)
-Make("TextLabel", PillText, {
-    Position = UDim2.fromOffset(38, 0),
-    Size = UDim2.new(1, -38, 1, 0),
-    Text = "Welcome to Vanta",
-    TextXAlignment = Enum.TextXAlignment.Left,
-})
+local function PillLabel(Text, Width)
+    local Holder = Make("Frame", Card, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(Width, PillSize.Y),
+        Visible = false,
+    })
+    Round(Make("Frame", Holder, {
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromOffset(15, 22),
+        Size = UDim2.fromOffset(10, 10),
+        BackgroundTransparency = 0,
+        BackgroundColor3 = Color3.fromRGB(85, 255, 12),
+    }), 5)
+    Make("TextLabel", Holder, {
+        Position = UDim2.fromOffset(35, 13),
+        Size = UDim2.new(1, -35, 0, 15),
+        Text = Text,
+        TextSize = 16,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    return Holder
+end
+
+local HelloPill = PillLabel("Welcome to Vanta", PillSize.X)
 
 local Content = Make("Frame", Card, {
     AnchorPoint = Vector2.new(0.5, 0.5),
@@ -284,179 +305,159 @@ local Content = Make("Frame", Card, {
     Size = UDim2.fromOffset(CardSize.X, CardSize.Y),
     Visible = false,
 })
+local ContentScale = Make("UIScale", Content, {})
 
-local Stage = Panel(Content, "Inline", 20, {
+local View = Make("Frame", Content, {
     Position = UDim2.fromOffset(14, 14),
-    Size = UDim2.new(1, -28, 0, 226),
+    Size = UDim2.new(1, -28, 0, 288),
     ClipsDescendants = true,
 })
-
-local Words = Make("Frame", Content, {
-    Position = UDim2.fromOffset(28, 254),
-    Size = UDim2.new(1, -56, 0, 100),
+local Track = Make("Frame", View, {
+    Size = UDim2.fromScale(1, 1),
 })
+
+local function AddPage(Index, Title, Text)
+    local Page = Make("Frame", Track, {
+        Position = UDim2.new(Index - 1, (Index - 1) * 24, 0, 0),
+        Size = UDim2.fromScale(1, 1),
+    })
+    local Stage = Panel(Page, "Inline", 20, {
+        Size = UDim2.new(1, 0, 0, 220),
+        ClipsDescendants = true,
+    })
+    Make("TextLabel", Page, {
+        Position = UDim2.fromOffset(14, 236),
+        Size = UDim2.new(1, -28, 0, 26),
+        Text = Title,
+        TextSize = 21,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    Make("TextLabel", Page, {
+        Position = UDim2.fromOffset(14, 265),
+        Size = UDim2.new(1, -28, 0, 20),
+        Text = Text,
+        TextColor3 = Theme["Soft Text"],
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    return Stage
+end
 
 local Segments = Make("Frame", Content, {
     AnchorPoint = Vector2.new(0, 0.5),
-    Position = UDim2.new(0, 28, 1, -38),
-    Size = UDim2.fromOffset(160, 4),
+    Position = UDim2.new(0, 28, 1, -33),
+    Size = UDim2.fromOffset(60, 4),
 })
 Make("UIListLayout", Segments, {
     FillDirection = Enum.FillDirection.Horizontal,
     Padding = UDim.new(0, 6),
     SortOrder = Enum.SortOrder.LayoutOrder,
 })
+local Bars = {}
+for Index = 1, 2 do
+    Bars[Index] = Panel(Segments, Index == 1 and "Accent" or "Element", 2, {
+        LayoutOrder = Index,
+        Size = UDim2.fromOffset(Index == 1 and 30 or 14, 4),
+    })
+end
 
-local function FooterButton(Offset, Width, Color)
+local AccentIsBright = Theme["Accent"].R * 0.299 + Theme["Accent"].G * 0.587 + Theme["Accent"].B * 0.114 > 0.55
+local OnAccent = AccentIsBright and Color3.fromRGB(22, 22, 28) or Theme["Text"]
+
+local function FooterButton(Text, Width, Offset, Filled)
     local Button = Make("TextButton", Content, {
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, Offset, 1, -38),
+        Position = UDim2.new(1, Offset, 1, -33),
         Size = UDim2.fromOffset(Width, 38),
-        BackgroundTransparency = Color and 0 or 1,
-        BackgroundColor3 = Theme[Color or "Element"],
-        TextColor3 = Theme[Color and "Text" or "Soft Text"],
+        BackgroundTransparency = Filled and 0 or 1,
+        BackgroundColor3 = Theme["Accent"],
+        ClipsDescendants = true,
     })
     Round(Button, 12)
-    return Button
-end
+    local Press = Make("UIScale", Button, {})
+    local Rest = Filled and OnAccent or Theme["Soft Text"]
+    local Hovered = Filled and OnAccent or Theme["Text"]
+    local Label
 
-local NextButton = FooterButton(-20, 128, "Element")
-local BackButton = FooterButton(-156, 76)
-
-local Steps = {}
-local Current = 0
-local Ticked = {}
-local Chips = {}
-local StagePage, WordsPage
-local NextHovered = false
-
-local function PaintNext()
-    local Step = Steps[Current]
-    if not Step then
-        return
-    end
-    local Ready = true
-    for Position in Step.Tasks do
-        Ready = Ready and Ticked[Current][Position] == true
-    end
-    local Color = Ready and Theme["Accent"] or Theme["Element"]
-    if NextHovered then
-        Color = Color:Lerp(Theme["Text"], 0.1)
-    end
-    local Bright = Color.R * 0.299 + Color.G * 0.587 + Color.B * 0.114 > 0.55
-    Tween(NextButton, Motion.Hover, {
-        BackgroundColor3 = Color,
-        TextColor3 = Bright and Color3.fromRGB(22, 22, 28) or Theme["Text"],
-    })
-end
-
-local function Tick(Position)
-    local Done = Ticked[Current]
-    if not Done or Done[Position] then
-        return
-    end
-    Done[Position] = true
-    local Chip = Chips[Position]
-    if Chip then
-        Tween(Chip.Frame, Motion.Settle, { BackgroundColor3 = Theme["Accent"], BackgroundTransparency = 0.82 })
-        Tween(Chip.Label, Motion.Settle, { TextColor3 = Theme["Text"] })
-        Tween(Chip.Ring, Motion.Quick, { Transparency = 1 })
-        Chip.Check.Size = UDim2.fromOffset(6, 6)
-        Tween(Chip.Check, Motion.Settle, { ImageTransparency = 0, Size = UDim2.fromOffset(14, 14) })
-    end
-    PaintNext()
-end
-
-local function BuildChips(Parent, Step)
-    table.clear(Chips)
-    local Row = Make("Frame", Parent, {
-        Position = UDim2.fromOffset(0, 62),
-        Size = UDim2.new(1, 0, 0, 30),
-    })
-    Make("UIListLayout", Row, {
-        FillDirection = Enum.FillDirection.Horizontal,
-        Padding = UDim.new(0, 8),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    })
-    for Position, Text in Step.Tasks do
-        local Done = Ticked[Current][Position]
-        local Frame = Panel(Row, Done and "Accent" or "Inline", 15, {
-            LayoutOrder = Position,
-            Size = UDim2.fromOffset(0, 30),
-            AutomaticSize = Enum.AutomaticSize.X,
-            BackgroundTransparency = Done and 0.82 or 0,
+    local function AddLabel(Name, Shift)
+        return Make("TextLabel", Button, {
+            Position = UDim2.fromOffset(Shift, 0),
+            Size = UDim2.fromScale(1, 1),
+            Text = Name,
+            TextColor3 = Rest,
+            TextTransparency = Shift == 0 and 0 or 1,
         })
-        local Dot = Make("Frame", Frame, {
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, 10, 0.5, 0),
-            Size = UDim2.fromOffset(12, 12),
-        })
-        Round(Dot, 6)
-        local Label = Make("TextLabel", Frame, {
-            Position = UDim2.fromOffset(30, 0),
-            Size = UDim2.new(0, 0, 1, 0),
-            AutomaticSize = Enum.AutomaticSize.X,
-            Text = Text,
-            TextSize = 13,
-            TextColor3 = Done and Theme["Text"] or Theme["Soft Text"],
-        })
-        Make("UIPadding", Label, { PaddingRight = UDim.new(0, 13) })
-        Chips[Position] = {
-            Frame = Frame,
-            Label = Label,
-            Ring = Outline(Dot, Theme["Dark Text 1"], Done and 1 or 0),
-            Check = Icon(Dot, Icons.Check, 14, { ImageColor3 = Theme["Accent"], ImageTransparency = Done and 0 or 1 }),
-        }
     end
+    Label = AddLabel(Text, 0)
+
+    local function Change(Name, NewWidth, NewOffset, Direction)
+        local Old = Label
+        Label = AddLabel(Name, 26 * Direction)
+        Tween(Old, Motion.Settle, { Position = UDim2.fromOffset(-26 * Direction, 0), TextTransparency = 1 })
+        Tween(Label, Motion.Settle, { Position = UDim2.fromOffset(0, 0), TextTransparency = 0 })
+        Tween(Button, Motion.Settle, { Size = UDim2.fromOffset(NewWidth, 38), Position = UDim2.new(1, NewOffset, 1, -33) })
+        task.delay(Motion.Settle.Time, Old.Destroy, Old)
+    end
+
+    Connect(Button.MouseEnter, function()
+        Tween(Button, Motion.Hover, { BackgroundColor3 = Theme["Accent"]:Lerp(Color3.new(1, 1, 1), 0.14) })
+        Tween(Label, Motion.Hover, { TextColor3 = Hovered })
+    end)
+    Connect(Button.MouseLeave, function()
+        Tween(Button, Motion.Hover, { BackgroundColor3 = Theme["Accent"] })
+        Tween(Label, Motion.Hover, { TextColor3 = Rest })
+        Tween(Press, Motion.Settle, { Scale = 1 })
+    end)
+    Connect(Button.InputBegan, function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            Tween(Press, Motion.Quick, { Scale = 0.96 })
+        end
+    end)
+    Connect(Button.InputEnded, function()
+        Tween(Press, Motion.Settle, { Scale = 1 })
+    end)
+    return Button, Change
 end
 
-local function Switch(Parent, Position, On)
-    local Track = Make("TextButton", Parent, {
+local NextButton, ChangeNext = FooterButton("Next", 116, -14, true)
+local BackButton, ChangeBack = FooterButton("Skip", 74, -138)
+
+local function OffSwitch(Parent, Position)
+    local Track = Panel(Parent, "Element", 11, {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = Position,
         Size = UDim2.fromOffset(38, 22),
-        BackgroundTransparency = 0,
     })
-    Round(Track, 11)
-    local Knob = Make("Frame", Track, {
+    Panel(Track, "Dark Text 1", 8, {
         AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0, 11, 0.5, 0),
         Size = UDim2.fromOffset(16, 16),
-        BackgroundTransparency = 0,
     })
-    Round(Knob, 8)
-
-    local function Paint(State, Info)
-        Tween(Track, Info, {
-            BackgroundColor3 = State and Theme["Accent"] or Theme["Element"],
-            BackgroundTransparency = State and 0.75 or 0,
-        })
-        Tween(Knob, Info, {
-            BackgroundColor3 = State and Theme["Accent"] or Theme["Dark Text 1"],
-            Position = UDim2.new(0, State and 27 or 11, 0.5, 0),
-        })
-    end
-
-    Track.BackgroundColor3 = On and Theme["Accent"] or Theme["Element"]
-    Track.BackgroundTransparency = On and 0.75 or 0
-    Knob.BackgroundColor3 = On and Theme["Accent"] or Theme["Dark Text 1"]
-    Knob.Position = UDim2.new(0, On and 27 or 11, 0.5, 0)
-    return Track, Paint
 end
 
-local function BuildHello(Page)
-    local Badge = Icon(Page, Icons.Logo, 74, { Position = UDim2.new(0.5, 0, 0, 78), ScaleType = Enum.ScaleType.Fit })
-    local Grow = Make("UIScale", Badge, { Scale = ReducedMotion and 1 or 0.9 })
-    Tween(Grow, Motion.Morph, { Scale = 1 })
+local TabIcons = {}
 
-    local Tabs = { { "Main", Icons.Main }, { "ESP", Icons.Esp }, { "World", Icons.World }, { "Auto Farm", Icons.Farm }, { "Configs", Icons.Configs } }
+local function BuildHello(Stage)
+    local Badge = Icon(Stage, Icons.Logo, 76, {
+        Position = UDim2.new(0.5, 0, 0, 80),
+        ScaleType = Enum.ScaleType.Fit,
+    })
+    local Tabs = {
+        { "Main", Icons.Main },
+        { "ESP", Icons.Esp },
+        { "World", Icons.World },
+        { "Auto Farm", Icons.Farm },
+        { "Configs", Icons.Configs },
+    }
     for Position, Tab in Tabs do
-        local Rest = UDim2.new(0.5, (Position - 3) * 92, 0, 164)
-        local Holder = Make("Frame", Page, {
+        local Holder = Make("Frame", Stage, {
             AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = ReducedMotion and Rest or Rest + UDim2.fromOffset(0, 16),
+            Position = UDim2.new(0.5, (Position - 3) * 92, 0, 164),
             Size = UDim2.fromOffset(84, 60),
         })
-        Icon(Holder, Tab[2], 20, { Position = UDim2.new(0.5, 0, 0, 16), ImageColor3 = Theme["Soft Text"] })
+        Icon(Holder, Tab[2], 20, {
+            Position = UDim2.new(0.5, 0, 0, 16),
+            ImageColor3 = Theme["Soft Text"],
+        })
         Make("TextLabel", Holder, {
             Position = UDim2.fromOffset(0, 34),
             Size = UDim2.new(1, 0, 0, 16),
@@ -464,229 +465,9 @@ local function BuildHello(Page)
             TextSize = 12,
             TextColor3 = Theme["Dark Text 1"],
         })
-        Tween(Holder, TweenInfo.new(0.45, Quint, Out, 0, false, 0.05 * Position), { Position = Rest })
+        TabIcons[Position] = Holder
     end
-end
-
-local function BuildMenu(Page)
-    local Window = Panel(Page, "Background", 16, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 104, 0.5, 0),
-        Size = UDim2.fromOffset(260, 160),
-        ClipsDescendants = true,
-    })
-    Outline(Window)
-    local Grow = Make("UIScale", Window, {})
-    local Side = Panel(Window, "Inline", 10, { Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0, 40, 1, -20) })
-    for Position, Image in { Icons.Main, Icons.Esp, Icons.World } do
-        Icon(Side, Image, 14, {
-            Position = UDim2.new(0.5, 0, 0, 24 + (Position - 1) * 32),
-            ImageColor3 = Theme[Position == 1 and "Text" or "Dark Icon"],
-        })
-    end
-    for Position = 1, 4 do
-        local Row = Panel(Window, "Inline", 8, {
-            Position = UDim2.fromOffset(60, 10 + (Position - 1) * 36),
-            Size = UDim2.new(1, -70, 0, 30),
-        })
-        Panel(Row, "Element", 4, { Position = UDim2.new(0, 10, 0.5, -4), Size = UDim2.fromOffset(40 + Position % 3 * 22, 8) })
-        Panel(Row, Position == 2 and "Accent" or "Element", 7, { Position = UDim2.new(1, -34, 0.5, -7), Size = UDim2.fromOffset(24, 14) })
-    end
-
-    local Key = Make("TextButton", Page, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, -164, 0.5, 0),
-        Size = UDim2.fromOffset(OnPhone and 70 or math.max(76, #KeyLabel() * 10 + 36), OnPhone and 70 or 76),
-        BackgroundTransparency = 0,
-        BackgroundColor3 = Theme["Element"],
-        Text = OnPhone and "" or KeyLabel(),
-        TextSize = #KeyLabel() > 2 and 17 or 26,
-    })
-    Round(Key, OnPhone and 10 or 18)
-    local KeyStroke = Outline(Key)
-    local KeyScale = Make("UIScale", Key, {})
-    if OnPhone then
-        Icon(Key, Icons.Logo, 34, { ScaleType = Enum.ScaleType.Fit })
-    end
-
-    local Shown = true
-    local function Press()
-        Shown = not Shown
-        KeyScale.Scale = 0.93
-        Tween(KeyScale, Motion.Settle, { Scale = 1 })
-        KeyStroke.Color = Theme["Accent"]
-        Tween(KeyStroke, Motion.Page, { Color = Theme["Liner"]:Lerp(Theme["Text"], 0.08) })
-        if Shown then
-            Window.Visible = true
-        end
-        local State = Shown
-        Tween(Window, Motion.Settle, { Position = UDim2.new(0.5, 104, Shown and 0.5 or 1.6, 0) })
-        Tween(Grow, Motion.Settle, { Scale = (Shown or ReducedMotion) and 1 or 0.92 }).Completed:Once(function()
-            if Shown == State and not State then
-                Window.Visible = false
-            end
-        end)
-        Tick(1)
-        if Shown then
-            Tick(2)
-        end
-    end
-
-    ConnectStep(Key.Activated, Press)
-    ConnectStep(UserInputService.InputBegan, function(Input)
-        if MenuKeyPressed(Input) and not UserInputService:GetFocusedTextBox() then
-            Press()
-        end
-    end)
-end
-
-local DemoTabs = {
-    { Name = "Main", Icon = Icons.Main, Rows = { { "Fly", "Speed", 0.4 }, { "NoClip" }, { "Infinite Jump", "Height", 0.5 } } },
-    { Name = "ESP", Icon = Icons.Esp, Rows = { { "Enable Players ESP", "Range", 0.6 }, { "Box" }, { "Health Bar" } } },
-    { Name = "World", Icon = Icons.World, Rows = { { "Fullbright", "Brightness", 0.3 }, { "FOV Changer", "FOV", 0.7 }, { "Freecam", "Speed", 0.2 } } },
-}
-
-local function BuildFeatures(Page)
-    local Side = Panel(Page, "Background", 16, { Position = UDim2.fromOffset(16, 16), Size = UDim2.new(0, 64, 1, -32) })
-    local List = Panel(Page, "Background", 16, { Position = UDim2.fromOffset(90, 16), Size = UDim2.new(1, -106, 1, -32), ClipsDescendants = true })
-    local Marker = Panel(Side, "Tab Background", 12, { Position = UDim2.fromOffset(6, 12), Size = UDim2.new(1, -12, 0, 50) })
-    local States, Buttons = {}, {}
-    local Rows, Popup
-
-    local function ClosePopup()
-        if Popup then
-            Popup:Destroy()
-            Popup = nil
-        end
-    end
-
-    local function OpenPopup(Row, Entry)
-        ClosePopup()
-        Popup = Panel(List, "Tab Background", 12, {
-            AnchorPoint = Vector2.new(1, 0),
-            Position = UDim2.new(1, -92, 0, math.clamp(Row.Position.Y.Offset - 6, 8, 114)),
-            Size = UDim2.fromOffset(206, 64),
-            ZIndex = 5,
-            Active = true,
-        })
-        Outline(Popup)
-        Make("TextLabel", Popup, {
-            Position = UDim2.fromOffset(14, 10),
-            Size = UDim2.new(1, -28, 0, 16),
-            Text = Entry[2],
-            TextSize = 13,
-            TextColor3 = Theme["Soft Text"],
-            TextXAlignment = Enum.TextXAlignment.Left,
-        })
-        local Bar = Make("TextButton", Popup, {
-            Position = UDim2.fromOffset(14, 34),
-            Size = UDim2.new(1, -28, 0, 16),
-            BackgroundTransparency = 0,
-            BackgroundColor3 = Theme["Element"],
-        })
-        Round(Bar, 5)
-        local Fill = Panel(Bar, "Accent", 5, { Size = UDim2.fromScale(Entry[3], 1) })
-        local Handle = Make("Frame", Bar, {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(Entry[3], 0.5),
-            Size = UDim2.new(0, 9, 1, 4),
-            BackgroundTransparency = 0,
-            BackgroundColor3 = Color3.new(1, 1, 1),
-        })
-        Round(Handle, 3)
-        local Dragging = false
-        local function Drag(Input)
-            Entry[3] = math.clamp((Input.Position.X - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X, 0.03, 0.97)
-            Fill.Size = UDim2.fromScale(Entry[3], 1)
-            Handle.Position = UDim2.fromScale(Entry[3], 0.5)
-        end
-        Bar.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                Dragging = true
-                Drag(Input)
-            end
-        end)
-        ConnectStep(UserInputService.InputChanged, function(Input)
-            if Dragging and Bar.Parent and (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
-                Drag(Input)
-            end
-        end)
-        ConnectStep(UserInputService.InputEnded, function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                Dragging = false
-            end
-        end)
-        FadeIn(Popup, Motion.Hover)
-        local Grow = Make("UIScale", Popup, { Scale = ReducedMotion and 1 or 0.95 })
-        Tween(Grow, Motion.Settle, { Scale = 1 })
-        Tick(2)
-    end
-
-    local function Open(Index, Instant)
-        ClosePopup()
-        for Position, Button in Buttons do
-            Tween(Button.Icon, Motion.Hover, { ImageColor3 = Theme[Position == Index and "Text" or "Dark Icon"] })
-        end
-        Tween(Marker, Instant and TweenInfo.new(0) or Motion.Settle, { Position = UDim2.fromOffset(6, 12 + (Index - 1) * 56) })
-        if Rows then
-            Rows:Destroy()
-        end
-        Rows = Make("Frame", List, { Position = UDim2.fromOffset(18, 6), Size = UDim2.new(1, -36, 1, -12) })
-        for Position, Entry in DemoTabs[Index].Rows do
-            local Row = Make("Frame", Rows, { Position = UDim2.fromOffset(0, (Position - 1) * 61), Size = UDim2.new(1, 0, 0, 60) })
-            local Label = Make("TextLabel", Row, {
-                Size = UDim2.new(1, -110, 1, 0),
-                Text = Entry[1],
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextColor3 = States[Entry[1]] and Theme["Text"] or Theme["Dark Text 1"],
-            })
-            if Position < 3 then
-                Make("Frame", Row, { Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0, BackgroundColor3 = Theme["Liner"] })
-            end
-            local Track, Paint = Switch(Row, UDim2.new(1, 0, 0.5, 0), States[Entry[1]])
-            ConnectStep(Track.Activated, function()
-                States[Entry[1]] = not States[Entry[1]]
-                Paint(States[Entry[1]], Motion.Settle)
-                Tween(Label, Motion.Hover, { TextColor3 = States[Entry[1]] and Theme["Text"] or Theme["Dark Text 1"] })
-                if States[Entry[1]] then
-                    Tick(1)
-                end
-            end)
-            if Entry[2] then
-                local Dots = Make("ImageButton", Row, {
-                    AnchorPoint = Vector2.new(1, 0.5),
-                    Position = UDim2.new(1, -46, 0.5, 0),
-                    Size = UDim2.fromOffset(28, 28),
-                })
-                local DotsIcon = Icon(Dots, Icons.Dots, 18, { ImageColor3 = Theme["Dark Text 1"] })
-                OnHover(Dots, function()
-                    Tween(DotsIcon, Motion.Hover, { ImageColor3 = Theme["Text"] })
-                end, function()
-                    Tween(DotsIcon, Motion.Hover, { ImageColor3 = Theme["Dark Text 1"] })
-                end)
-                ConnectStep(Dots.Activated, function()
-                    if Popup and Popup.Name == Entry[1] then
-                        ClosePopup()
-                        return
-                    end
-                    OpenPopup(Row, Entry)
-                    Popup.Name = Entry[1]
-                end)
-            end
-        end
-        if not Instant then
-            FadeIn(Rows, Motion.Settle)
-        end
-    end
-
-    for Position, Tab in DemoTabs do
-        local Button = Make("TextButton", Side, { Position = UDim2.fromOffset(6, 12 + (Position - 1) * 56), Size = UDim2.new(1, -12, 0, 50) })
-        Buttons[Position] = { Icon = Icon(Button, Tab.Icon, 20, { ImageColor3 = Theme["Dark Icon"] }) }
-        ConnectStep(Button.Activated, function()
-            Open(Position)
-        end)
-    end
-    Open(1, true)
+    return Badge
 end
 
 local SearchFeatures = {
@@ -722,7 +503,7 @@ local function BuildSearch(Page)
         }),
     })
     local FoundName = Make("TextLabel", FoundCard, { Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -90, 1, 0), TextXAlignment = Enum.TextXAlignment.Left })
-    Switch(FoundCard, UDim2.new(1, -18, 0.5, 0), false)
+    OffSwitch(FoundCard, UDim2.new(1, -18, 0.5, 0))
 
     local Pill = Make("TextButton", Page, {
         AnchorPoint = Vector2.new(0.5, 0),
@@ -764,9 +545,8 @@ local function BuildSearch(Page)
         Found.Visible = true
         LightFade.Offset = Vector2.new(0, 0.62)
         Found.Position = UDim2.new(0.5, 0, 0.5, ReducedMotion and 22 or 34)
-        Tween(Found, Motion.Page, { Position = UDim2.new(0.5, 0, 0.5, 22) })
+        Tween(Found, Motion.Settle, { Position = UDim2.new(0.5, 0, 0.5, 22) })
         Tween(LightFade, ReducedMotion and TweenInfo.new(0) or Motion.Glow, { Offset = Vector2.new(0, -0.62) })
-        Tick(2)
     end
 
     for Position = 1, 3 do
@@ -784,7 +564,7 @@ local function BuildSearch(Page)
             Title = Make("TextLabel", Line, { RichText = true, Position = UDim2.fromOffset(40, 5), Size = UDim2.new(1, -48, 0, 16), TextXAlignment = Enum.TextXAlignment.Left }),
             Path = Make("TextLabel", Line, { TextSize = 12, TextColor3 = Theme["Soft Text"], Position = UDim2.fromOffset(40, 21), Size = UDim2.new(1, -48, 0, 14), TextXAlignment = Enum.TextXAlignment.Left }),
         }
-        ConnectStep(Line.Activated, function()
+        Connect(Line.Activated, function()
             Pick(Position)
         end)
         OnHover(Line, function()
@@ -812,7 +592,6 @@ local function BuildSearch(Page)
                     table.insert(Results, Entry)
                 end
             end
-            Tick(1)
         end
         for Position, Line in Lines do
             local Entry = Results[Position]
@@ -868,20 +647,22 @@ local function BuildSearch(Page)
         Resize(Motion.Settle)
     end
 
-    ConnectStep(Pill.Activated, Open)
-    ConnectStep(Box:GetPropertyChangedSignal("Text"), function()
+    Connect(Pill.Activated, Open)
+    Connect(Box:GetPropertyChangedSignal("Text"), function()
         if Opened then
             Refresh()
         end
     end)
-    ConnectStep(Box.FocusLost, function(Enter)
+    Connect(Box.FocusLost, function(Enter)
         if Enter and Opened then
             Pick(1)
         end
     end)
-    ConnectStep(UserInputService.InputBegan, function(Input)
+    Connect(UserInputService.InputBegan, function(Input)
         local Control = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
-        if Input.KeyCode == Enum.KeyCode.K and Control then
+        if Current ~= 2 or Closed then
+            return
+        elseif Input.KeyCode == Enum.KeyCode.K and Control then
             if Opened then
                 Close()
             else
@@ -891,215 +672,15 @@ local function BuildSearch(Page)
             Close()
         end
     end)
+
+    return Close
 end
 
-local function BuildConfigs(Page)
-    local Bar = Panel(Page, "Background", 16, {
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, 38),
-        Size = UDim2.fromOffset(420, 58),
-    })
-    Icon(Bar, Icons.Configs, 18, { Position = UDim2.new(0, 30, 0.5, 0), ImageColor3 = Theme["Soft Text"] })
-    Make("TextLabel", Bar, {
-        Position = UDim2.fromOffset(52, 0),
-        Size = UDim2.new(1, -170, 1, 0),
-        Text = "My settings",
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    local Save = Make("TextButton", Bar, {
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -11, 0.5, 0),
-        Size = UDim2.fromOffset(92, 36),
-        BackgroundTransparency = 0,
-        BackgroundColor3 = Theme["Element"],
-    })
-    Round(Save, 11)
-    Icon(Save, Icons.Plus, 15, { Position = UDim2.new(0, 22, 0.5, 0) })
-    Make("TextLabel", Save, { Position = UDim2.fromOffset(37, 0), Size = UDim2.new(1, -37, 1, 0), Text = "Save", TextXAlignment = Enum.TextXAlignment.Left })
-    OnHover(Save, function()
-        Tween(Save, Motion.Hover, { BackgroundColor3 = Theme["Hovered Element"] })
-    end, function()
-        Tween(Save, Motion.Hover, { BackgroundColor3 = Theme["Element"] })
-    end)
+local HelloText = OnPhone and "Tap the floating Vanta button to open and close the menu." or "Press " .. KeyLabel() .. " to open and close the menu whenever you want."
+local SearchText = OnPhone and "Tap the search icon at the top and type what you want. Try it here." or "Press CTRL + K and type what you want. Try it here, it takes you straight there."
 
-    local Config
-    local function AddConfig()
-        if Config then
-            return
-        end
-        local Rest = UDim2.new(0.5, 0, 0, 108)
-        Config = Panel(Page, "Background", 16, {
-            AnchorPoint = Vector2.new(0.5, 0),
-            Position = ReducedMotion and Rest or Rest - UDim2.fromOffset(0, 18),
-            Size = UDim2.fromOffset(420, 78),
-        })
-        Icon(Config, Icons.Play, 16, { Position = UDim2.new(0, 30, 0.5, 0), ImageColor3 = Theme["Soft Text"] })
-        Make("TextLabel", Config, { Position = UDim2.fromOffset(52, 20), Size = UDim2.new(1, -120, 0, 18), Text = "My settings", TextXAlignment = Enum.TextXAlignment.Left })
-        local Info = Make("TextLabel", Config, { Position = UDim2.fromOffset(52, 41), Size = UDim2.new(1, -120, 0, 16), Text = "Saved just now", TextSize = 12, TextColor3 = Theme["Soft Text"], TextXAlignment = Enum.TextXAlignment.Left })
-        local Auto = Make("TextButton", Config, {
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -16, 0.5, 0),
-            Size = UDim2.fromOffset(42, 42),
-            BackgroundTransparency = 0,
-            BackgroundColor3 = Theme["Element"],
-        })
-        Round(Auto, 12)
-        local AutoIcon = Icon(Auto, Icons.Autoload, 18, { ImageColor3 = Theme["Soft Text"] })
-        local On = false
-        ConnectStep(Auto.Activated, function()
-            On = not On
-            Tween(Auto, Motion.Settle, { BackgroundColor3 = On and Theme["Accent"] or Theme["Element"], BackgroundTransparency = On and 0.8 or 0 })
-            Tween(AutoIcon, Motion.Settle, { ImageColor3 = On and Theme["Accent"] or Theme["Soft Text"] })
-            Info.Text = On and "Loads by itself every time" or "Saved just now"
-            if On then
-                Tick(2)
-            end
-        end)
-        FadeIn(Config, Motion.Settle)
-        Tween(Config, Motion.Page, { Position = Rest })
-        Tick(1)
-    end
-    ConnectStep(Save.Activated, AddConfig)
-end
-
-local function BuildFinish(Page)
-    local Disc = Panel(Page, "Accent", 42, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0, 84),
-        Size = UDim2.fromOffset(84, 84),
-        BackgroundTransparency = 0.82,
-    })
-    Icon(Disc, Icons.Check, 38, { ImageColor3 = Theme["Accent"] })
-    local Grow = Make("UIScale", Disc, { Scale = ReducedMotion and 1 or 0.85 })
-    Tween(Grow, Motion.Morph, { Scale = 1 })
-
-    local Copy = Make("TextButton", Page, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0, 176),
-        Size = UDim2.fromOffset(230, 40),
-        BackgroundTransparency = 0,
-        BackgroundColor3 = Theme["Element"],
-    })
-    Round(Copy, 12)
-    Icon(Copy, Icons.Link, 16, { Position = UDim2.new(0, 24, 0.5, 0) })
-    local Label = Make("TextLabel", Copy, { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -50, 1, 0), Text = Invite, TextXAlignment = Enum.TextXAlignment.Left })
-    OnHover(Copy, function()
-        Tween(Copy, Motion.Hover, { BackgroundColor3 = Theme["Hovered Element"] })
-    end, function()
-        Tween(Copy, Motion.Hover, { BackgroundColor3 = Theme["Element"] })
-    end)
-    ConnectStep(Copy.Activated, function()
-        local Clipboard = setclipboard or toclipboard
-        local Copied = Clipboard and pcall(Clipboard, "https://" .. Invite)
-        Label.Text = Copied and "Invite copied" or Invite
-        task.delay(1.6, function()
-            if Label.Parent then
-                Label.Text = Invite
-            end
-        end)
-    end)
-end
-
-Steps = {
-    {
-        Title = "Welcome to Vanta",
-        Text = "Let's look around before you start. It takes about 30 seconds.",
-        Tasks = {},
-        Next = "Show me",
-        Build = BuildHello,
-    },
-    {
-        Title = "Open and close the menu",
-        Text = OnPhone and "Tap the floating Vanta button to hide the menu, tap it again to bring it back." or "Press " .. KeyLabel() .. " to hide the menu, press it again to bring it back.",
-        Tasks = { "Hide the menu", "Bring it back" },
-        Build = BuildMenu,
-    },
-    {
-        Title = "Turn things on",
-        Text = "Pick a tab on the left and flip a switch. The 3 dots hold the extra options.",
-        Tasks = { "Flip a switch", "Open the 3 dots" },
-        Build = BuildFeatures,
-    },
-    {
-        Title = "Find anything",
-        Text = OnPhone and "Tap the search icon at the top of your screen and type what you want." or "Press CTRL + K anywhere and type what you want. It takes you straight there.",
-        Tasks = { "Search for something", "Pick a result" },
-        Build = BuildSearch,
-    },
-    {
-        Title = "Keep your setup",
-        Text = "Save a config, then press the bolt next to it so it loads by itself next time.",
-        Tasks = { "Save a config", "Turn on autoload" },
-        Build = BuildConfigs,
-    },
-    {
-        Title = "You're ready",
-        Text = "If you get stuck, ask in our Discord. Have fun!",
-        Tasks = {},
-        Next = "Open Vanta",
-        Build = BuildFinish,
-    },
-}
-
-local Bars = {}
-for Position in Steps do
-    Ticked[Position] = {}
-    Bars[Position] = Panel(Segments, "Element", 2, { LayoutOrder = Position, Size = UDim2.fromOffset(16, 4) })
-end
-
-local function Show(Position)
-    local Direction = Position >= Current and 1 or -1
-    local First = Current == 0
-    Current = Position
-    local Step = Steps[Position]
-    ClearStep()
-
-    for _, Old in { StagePage, WordsPage } do
-        FadeOut(Old, Motion.Quick)
-        for _, Object in Old:GetDescendants() do
-            if Object:IsA("GuiButton") then
-                Object.Interactable = false
-            end
-        end
-        if not ReducedMotion then
-            Tween(Old, Motion.Quick, { Position = UDim2.fromOffset(-14 * Direction, 0) })
-        end
-        task.delay(Motion.Quick.Time, Old.Destroy, Old)
-    end
-
-    local Start = UDim2.fromOffset((First or ReducedMotion) and 0 or 22 * Direction, 0)
-    StagePage = Make("Frame", Stage, { Size = UDim2.fromScale(1, 1), Position = Start })
-    WordsPage = Make("Frame", Words, { Size = UDim2.fromScale(1, 1), Position = Start })
-    Make("TextLabel", WordsPage, {
-        Size = UDim2.new(1, 0, 0, 26),
-        Text = Step.Title,
-        TextSize = 21,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    Make("TextLabel", WordsPage, {
-        Position = UDim2.fromOffset(0, 30),
-        Size = UDim2.new(1, 0, 0, 20),
-        Text = Step.Text,
-        TextColor3 = Theme["Soft Text"],
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    BuildChips(WordsPage, Step)
-    Step.Build(StagePage)
-
-    for _, New in { StagePage, WordsPage } do
-        FadeIn(New, Motion.Page)
-        Tween(New, Motion.Page, { Position = UDim2.fromOffset(0, 0) })
-    end
-    for Index, Bar in Bars do
-        Tween(Bar, Motion.Settle, {
-            Size = UDim2.fromOffset(Index == Position and 34 or 16, 4),
-            BackgroundColor3 = Index <= Position and Theme["Accent"] or Theme["Element"],
-        })
-    end
-    NextButton.Text = Step.Next or "Next"
-    BackButton.Text = Position == 1 and "Skip" or "Back"
-    PaintNext()
-end
+local Badge = BuildHello(AddPage(1, "Welcome to Vanta", HelloText))
+local CloseSearch = BuildSearch(AddPage(2, "Find anything", SearchText))
 
 local function HubWindow()
     return Hub and type(Hub.AllPages) == "table" and Hub.AllPages[1] and Hub.AllPages[1].Window
@@ -1111,21 +692,109 @@ local function HideHub(Hidden)
     end)
 end
 
+local function Fit()
+    local Screen = Gui.AbsoluteSize
+    return math.clamp(math.min((Screen.X - 24) / CardSize.X, (Screen.Y - 24) / CardSize.Y), 0.4, 1)
+end
+
+local function Draw()
+    local Screen = Gui.AbsoluteSize
+    if Screen.X <= 0 then
+        return
+    end
+    local Width, Height = math.max(Shape.Width.Value, 20), math.max(Shape.Height.Value, 20)
+    Root.Size = UDim2.fromScale(Width / Screen.X, Height / Screen.Y)
+    Root.Position = UDim2.fromScale(0.5, 0.5 + Shape.Lift.Value / Screen.Y)
+    RootScale.Scale = Shape.Scale.Value * StampScale.Value
+    local Grown = math.clamp((Height - PillSize.Y) / (CardSize.Y - PillSize.Y), 0, 1)
+    CardCorner.CornerRadius = UDim.new(0, math.min(22 + 8 * Grown, Height / 2))
+    Card.BackgroundColor3 = Theme["Inline"]:Lerp(Theme["Background"], Grown)
+    Track.Position = UDim2.new(-Shape.Page.Value, -Shape.Page.Value * 24, 0, 0)
+end
+
+local function Settled(Names)
+    for _, Name in Names do
+        local Target = Shape[Name]
+        if math.abs(Target.Goal - Target.Value) > 0.4 or math.abs(Target.Velocity) > 6 then
+            return false
+        end
+    end
+    return true
+end
+
+local function WaitSettled(Names, Longest)
+    local Deadline = os.clock() + Longest
+    while not Settled(Names) and os.clock() < Deadline do
+        RunService.RenderStepped:Wait()
+    end
+end
+
+local function WaitForSmoothFrames()
+    pcall(function()
+        task.spawn(function()
+            game:GetService("ContentProvider"):PreloadAsync({ Glow, Badge })
+        end)
+    end)
+    local Good, Deadline = 0, os.clock() + 1.5
+    while Good < 12 and os.clock() < Deadline do
+        Good = RunService.RenderStepped:Wait() < 1 / 40 and Good + 1 or 0
+    end
+end
+
+local function Go(Index)
+    if Closed or Index == Current then
+        return
+    end
+    local Direction = Index > Current and 1 or -1
+    Current = Index
+    CloseSearch()
+    MoveSpring(Shape.Page, Index - 1)
+    ChangeNext(Index == 2 and "Open Vanta" or "Next", Index == 2 and 132 or 116, -14, Direction)
+    ChangeBack(Index == 2 and "Back" or "Skip", 74, Index == 2 and -154 or -138, Direction)
+    for Position, Bar in Bars do
+        Tween(Bar, Motion.Settle, {
+            Size = UDim2.fromOffset(Position == Index and 30 or 14, 4),
+            BackgroundColor3 = Position <= Index and Theme["Accent"] or Theme["Element"],
+        })
+    end
+end
+
 function Welcome.Destroy()
     if not Gui.Parent then
         return
     end
     Closed = true
-    ClearStep()
     for _, Connection in Connections do
         Connection:Disconnect()
     end
     table.clear(Connections)
     HideHub(false)
     Gui:Destroy()
+    StampScale:Destroy()
     if Environment.VantaWelcome == Welcome then
         Environment.VantaWelcome = nil
     end
+end
+
+local function ShowHubWindow(Window)
+    local Watermark = Window.Watermark
+    local Status = Watermark.Status
+    Watermark.Items.Watermark.Instance.Visible = false
+    Watermark.Status = function() end
+    Window.IsOpen = false
+    Window.Items.MainFrame.Instance.Visible = false
+    HideHub(false)
+    Window:SetOpen(true)
+    Watermark.Status = Status
+end
+
+local function ShowHubPill(Window)
+    local Items = Window.Watermark.Items
+    for _, Name in { "FPSText", "TimeText" } do
+        Items[Name].Instance.TextTransparency = 1
+        Tween(Items[Name].Instance, Motion.Fade, { TextTransparency = 0 })
+    end
+    Items.Watermark.Instance.Visible = true
 end
 
 function Welcome.Finish()
@@ -1136,103 +805,150 @@ function Welcome.Finish()
     if type(Welcome.Done) == "function" then
         task.spawn(Welcome.Done)
     end
-    ClearStep()
+    CloseSearch()
     Shade.Modal = false
+
+    local Window = HubWindow()
+    local HubPill = Window and Window.Watermark and Window.Watermark.Items.Watermark.Instance
+    local PillWidth = HubPill and HubPill.Size.X.Offset or 109
+    local LastPill = PillLabel("Vanta", PillWidth)
+
     FadeOut(Content, Motion.Quick)
-    FadeBack(HiddenPill, Motion.Settle)
-    Tween(Shade, Motion.Page, { BackgroundTransparency = 1 })
-    Tween(CardCorner, Motion.Page, { CornerRadius = UDim.new(0, 22) })
-    Tween(Card, Motion.Morph, {
-        Size = UDim2.fromOffset(PillSize.X, PillSize.Y),
-        Position = UDim2.new(0.5, 0, 0, 15 + PillSize.Y / 2 * CardScale.Scale),
-    })
-    task.wait(0.5)
+    Tween(ContentScale, Motion.Settle, { Scale = 0.94 })
+    Tween(Shade, TweenInfo.new(0.7, Sine, InOut), { BackgroundTransparency = 1 })
+    task.wait(0.08)
+
+    MoveSpring(Shape.Width, PillWidth, 11, 1)
+    MoveSpring(Shape.Height, PillSize.Y, 12.5, 1)
+    MoveSpring(Shape.Scale, 1, 11, 1)
+    task.wait(0.07)
+    MoveSpring(Shape.Lift, 15 + PillSize.Y / 2 - Gui.AbsoluteSize.Y / 2, 9.5, 1)
+    task.wait(0.16)
+    LastPill.Visible = true
+    FadeIn(LastPill, Motion.Fade)
+    if Window then
+        pcall(ShowHubWindow, Window)
+    end
+    WaitSettled({ "Width", "Height", "Lift", "Scale" }, 1.6)
+    Tween(Glow, Motion.Fade, { ImageTransparency = 1 })
+    Tween(CardStroke, Motion.Fade, { Transparency = 1 })
+    if Window then
+        pcall(ShowHubPill, Window)
+    end
+    task.wait(0.05)
+    FadeOut(Card, Motion.Fade)
+    task.wait(Motion.Fade.Time)
     pcall(function()
-        local Window = HubWindow()
-        Window.IsOpen = false
-        Window.Items.MainFrame.Instance.Visible = false
-        HideHub(false)
-        Window:SetOpen(true)
+        HubPill.Visible = true
     end)
-    FadeOut(Card, Motion.Settle)
-    task.wait(Motion.Settle.Time)
     Welcome.Destroy()
 end
 
-local function Fit()
-    local Screen = Gui.AbsoluteSize
-    CardScale.Scale = math.clamp(math.min((Screen.X - 24) / CardSize.X, (Screen.Y - 24) / CardSize.Y), 0.4, 1)
-end
-
 local function GoNext()
-    if Closed or Current == 0 then
-        return
-    end
-    if Current == #Steps then
-        Welcome.Finish()
+    if Current == 1 then
+        Go(2)
     else
-        Show(Current + 1)
+        Welcome.Finish()
     end
 end
 
 local function GoBack()
-    if Closed or Current == 0 then
-        return
-    end
     if Current == 1 then
         Welcome.Finish()
     else
-        Show(Current - 1)
+        Go(1)
     end
 end
 
 Connect(NextButton.Activated, GoNext)
 Connect(BackButton.Activated, GoBack)
-Connect(NextButton.MouseEnter, function()
-    NextHovered = true
-    PaintNext()
+Connect(Gui:GetPropertyChangedSignal("AbsoluteSize"), function()
+    if not Closed then
+        MoveSpring(Shape.Scale, Fit())
+    end
 end)
-Connect(NextButton.MouseLeave, function()
-    NextHovered = false
-    PaintNext()
-end)
-Connect(BackButton.MouseEnter, function()
-    Tween(BackButton, Motion.Hover, { TextColor3 = Theme["Text"] })
-end)
-Connect(BackButton.MouseLeave, function()
-    Tween(BackButton, Motion.Hover, { TextColor3 = Theme["Soft Text"] })
-end)
-Connect(Gui:GetPropertyChangedSignal("AbsoluteSize"), Fit)
 Connect(UserInputService.InputBegan, function(Input)
-    if UserInputService:GetFocusedTextBox() then
+    if Closed or not Content.Visible or UserInputService:GetFocusedTextBox() then
         return
     end
     if Input.KeyCode == Enum.KeyCode.Right then
-        GoNext()
-    elseif Input.KeyCode == Enum.KeyCode.Left and Current > 1 then
-        GoBack()
+        Go(2)
+    elseif Input.KeyCode == Enum.KeyCode.Left then
+        Go(1)
     end
 end)
+Connect(RunService.RenderStepped, function(Delta)
+    Delta = math.min(Delta, 1 / 30)
+    for _, Target in Shape do
+        StepSpring(Target, Delta)
+    end
+    Draw()
+end)
+
+local function Stamp()
+    Root.Visible = true
+    HelloPill.Visible = true
+    FadeIn(Card, Motion.Stamp)
+    if ReducedMotion then
+        Glow.ImageTransparency = 0.6
+        return
+    end
+    StampScale.Value = 1.7
+    Tween(StampScale, Motion.Stamp, { Value = 1 })
+    task.wait(Motion.Stamp.Time)
+    MoveSpring(Shape.Width, PillSize.X, 24, 0.42)
+    MoveSpring(Shape.Height, PillSize.Y, 24, 0.42)
+    Shape.Width.Velocity = 620
+    Shape.Height.Velocity = -330
+    Glow.ImageTransparency = 0.15
+    Tween(Glow, TweenInfo.new(0.7, Sine, Out), { ImageTransparency = 0.55 })
+end
+
+local function Grow()
+    MoveSpring(Shape.Width, PillSize.X * 1.12, 22, 0.8)
+    MoveSpring(Shape.Height, PillSize.Y * 0.72, 22, 0.8)
+    task.wait(0.17)
+    FadeOut(HelloPill, Motion.Quick)
+    MoveSpring(Shape.Scale, Fit(), 14, 1)
+    MoveSpring(Shape.Width, CardSize.X, 13.5, 0.64)
+    task.wait(0.03)
+    MoveSpring(Shape.Height, CardSize.Y, 13.5, 0.64)
+    Tween(Glow, Motion.Glow, { ImageTransparency = 0.72 })
+end
+
+local function RevealContent()
+    ContentScale.Scale = ReducedMotion and 1 or 0.92
+    Content.Visible = true
+    FadeIn(Content, Motion.Fade)
+    Tween(ContentScale, TweenInfo.new(0.6, Quint, Out), { Scale = 1 })
+    if ReducedMotion then
+        return
+    end
+    for Position, Holder in TabIcons do
+        local Rest = Holder.Position
+        Holder.Position = Rest + UDim2.fromOffset(0, 18)
+        Tween(Holder, TweenInfo.new(0.6, Quint, Out, 0, false, 0.05 * Position), { Position = Rest })
+    end
+end
 
 function Welcome.Start()
-    Fit()
     HideHub(true)
-    Tween(Shade, Motion.Page, { BackgroundTransparency = 0.45 })
-    FadeIn(Card, Motion.Settle)
-    task.wait(ReducedMotion and 0.2 or 0.7)
+    Shape.Scale.Value = 1
+    Tween(Shade, TweenInfo.new(0.6, Sine, Out), { BackgroundTransparency = 0.45 })
+    WaitForSmoothFrames()
     if Closed then
         return
     end
-    HiddenPill = FadeOut(PillText, Motion.Quick)
-    Tween(CardCorner, Motion.Morph, { CornerRadius = UDim.new(0, 30) })
-    Tween(Card, Motion.Morph, { Size = UDim2.fromOffset(CardSize.X, CardSize.Y) })
-    task.wait(0.14)
+    Stamp()
+    task.wait(0.75)
     if Closed then
         return
     end
-    Content.Visible = true
-    Show(1)
-    FadeIn(Content, Motion.Page)
+    Grow()
+    task.wait(0.13)
+    if not Closed then
+        RevealContent()
+    end
 end
 
 Environment.VantaWelcome = Welcome
