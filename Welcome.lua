@@ -703,13 +703,6 @@ local SearchFeatures = {
     { "FOV Changer", "World  ›  Camera", Icons.World },
 }
 
-local function CloseHubSearch()
-    local Watermark = Hub and Hub.AllPages and Hub.AllPages[1] and Hub.AllPages[1].Window.Watermark
-    if Watermark and Watermark.Searching and Watermark.CloseSearch then
-        Watermark.CloseSearch()
-    end
-end
-
 local function BuildSearch(Page)
     local Found = Make("Frame", Page, {
         AnchorPoint = Vector2.new(0.5, 0.5),
@@ -854,10 +847,7 @@ local function BuildSearch(Page)
         Tween(Box, Motion.Quick, { TextTransparency = 0 })
         Tween(PillStroke, Motion.Quick, { Transparency = 0 })
         task.spawn(function()
-            for _ = 1, 3 do
-                RunService.Heartbeat:Wait()
-            end
-            CloseHubSearch()
+            RunService.Heartbeat:Wait()
             if Opened and Box.Parent then
                 Box:CaptureFocus()
             end
@@ -1133,6 +1123,9 @@ function Welcome.Destroy()
     table.clear(Connections)
     HideHub(false)
     Gui:Destroy()
+    if Environment.VantaWelcome == Welcome then
+        Environment.VantaWelcome = nil
+    end
 end
 
 function Welcome.Finish()
@@ -1140,6 +1133,9 @@ function Welcome.Finish()
         return
     end
     Closed = true
+    if type(Welcome.Done) == "function" then
+        task.spawn(Welcome.Done)
+    end
     ClearStep()
     Shade.Modal = false
     FadeOut(Content, Motion.Quick)
@@ -1151,16 +1147,15 @@ function Welcome.Finish()
         Position = UDim2.new(0.5, 0, 0, 15 + PillSize.Y / 2 * CardScale.Scale),
     })
     task.wait(0.5)
-    HideHub(false)
-    local Window = HubWindow()
-    if Window and not Window.IsOpen then
-        pcall(Window.SetOpen, Window, true)
-    end
+    pcall(function()
+        local Window = HubWindow()
+        Window.IsOpen = false
+        Window.Items.MainFrame.Instance.Visible = false
+        HideHub(false)
+        Window:SetOpen(true)
+    end)
     FadeOut(Card, Motion.Settle)
     task.wait(Motion.Settle.Time)
-    if type(Welcome.Done) == "function" then
-        task.spawn(Welcome.Done)
-    end
     Welcome.Destroy()
 end
 
@@ -1241,6 +1236,10 @@ function Welcome.Start()
 end
 
 Environment.VantaWelcome = Welcome
-task.spawn(Welcome.Start)
+task.spawn(function()
+    if not pcall(Welcome.Start) then
+        Welcome.Destroy()
+    end
+end)
 
 return Welcome
