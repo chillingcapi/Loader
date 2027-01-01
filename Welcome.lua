@@ -21,6 +21,7 @@ local Icons = {
     Farm = "rbxassetid://86283958664356",
     Configs = "rbxassetid://87358885049469",
     Search = "rbxassetid://137050946252766",
+    Resize = "rbxassetid://114282908657353",
 }
 
 local Theme = {
@@ -353,7 +354,7 @@ end
 local Segments = Make("Frame", Content, {
     AnchorPoint = Vector2.new(0, 0.5),
     Position = UDim2.new(0, 28, 1, -33),
-    Size = UDim2.fromOffset(60, 4),
+    Size = UDim2.fromOffset(80, 4),
 })
 Make("UIListLayout", Segments, {
     FillDirection = Enum.FillDirection.Horizontal,
@@ -361,7 +362,7 @@ Make("UIListLayout", Segments, {
     SortOrder = Enum.SortOrder.LayoutOrder,
 })
 local Bars = {}
-for Index = 1, 2 do
+for Index = 1, 3 do
     Bars[Index] = Panel(Segments, Index == 1 and "Accent" or "Element", 2, {
         LayoutOrder = Index,
         Size = UDim2.fromOffset(Index == 1 and 30 or 14, 4),
@@ -398,11 +399,14 @@ local function FooterButton(Text, Width, Offset, Filled)
     Label = AddLabel(Text, 0)
 
     local function Change(Name, NewWidth, NewOffset, Direction)
+        Tween(Button, Motion.Settle, { Size = UDim2.fromOffset(NewWidth, 38), Position = UDim2.new(1, NewOffset, 1, -33) })
+        if Label.Text == Name then
+            return
+        end
         local Old = Label
         Label = AddLabel(Name, 26 * Direction)
         Tween(Old, Motion.Settle, { Position = UDim2.fromOffset(-26 * Direction, 0), TextTransparency = 1 })
         Tween(Label, Motion.Settle, { Position = UDim2.fromOffset(0, 0), TextTransparency = 0 })
-        Tween(Button, Motion.Settle, { Size = UDim2.fromOffset(NewWidth, 38), Position = UDim2.new(1, NewOffset, 1, -33) })
         task.delay(Motion.Settle.Time, Old.Destroy, Old)
     end
 
@@ -478,6 +482,205 @@ local function BuildHello(Stage)
     return Badge
 end
 
+local function Loop(Stage, PlayOnce)
+    local Token = 0
+
+    local function Stop()
+        Token += 1
+    end
+
+    local function Play()
+        Token += 1
+        local Mine = Token
+        local function Pause(Time)
+            task.wait(Time)
+            if Mine ~= Token or not Stage.Parent then
+                coroutine.yield()
+            end
+        end
+        task.spawn(function()
+            while true do
+                PlayOnce(Pause)
+            end
+        end)
+    end
+
+    return Play, Stop
+end
+
+local function BuildLayout(Stage)
+    local Slim, Open = 46, 124
+    local Small, Big = Vector2.new(316, 158), Vector2.new(376, 184)
+    local Corner = UDim2.new(0.5, -188, 0, 18)
+    local Glide = TweenInfo.new(ReducedMotion and 0 or 0.9, Quint, InOut)
+
+    local Menu = Panel(Stage, "Background", 18, {
+        Position = Corner,
+        Size = UDim2.fromOffset(Small.X, Small.Y),
+        ClipsDescendants = true,
+    })
+    local Edge = Outline(Menu)
+    local EdgeColor = Edge.Color
+    local Side = Panel(Menu, "Tab Background", 13, {
+        Position = UDim2.fromOffset(9, 9),
+        Size = UDim2.new(0, Slim, 1, -18),
+        ClipsDescendants = true,
+    })
+    local Marker = Panel(Side, "Accent", 2, {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0, 22),
+        Size = UDim2.fromOffset(3, 12),
+    })
+    Marker.ZIndex = 2
+
+    local Names = {}
+    for Position, Tab in { { "Main", Icons.Main }, { "ESP", Icons.Esp }, { "World", Icons.World }, { "Farms", Icons.Farm }, { "Configs", Icons.Configs } } do
+        local Y = 22 + (Position - 1) * 24
+        Icon(Side, Tab[2], 14, {
+            Position = UDim2.fromOffset(Slim / 2, Y),
+            ImageColor3 = Position == 1 and Theme["Text"] or Theme["Soft Text"],
+        })
+        Names[Position] = Make("TextLabel", Side, {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromOffset(Slim - 2, Y),
+            Size = UDim2.fromOffset(70, 16),
+            Text = Tab[1],
+            TextSize = 12,
+            TextColor3 = Position == 1 and Theme["Text"] or Theme["Soft Text"],
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTransparency = 1,
+        })
+    end
+
+    local Body = Make("Frame", Menu, {
+        Position = UDim2.fromOffset(Slim + 20, 9),
+        Size = UDim2.new(1, -Slim - 29, 1, -18),
+    })
+    for Column = 0, 1 do
+        for Row = 0, 1 do
+            local Box = Panel(Body, "Inline", 11, {
+                Position = UDim2.new(Column * 0.5, Column * 4, Row * 0.5, Row * 4),
+                Size = UDim2.new(0.5, -4, 0.5, -4),
+            })
+            for Line = 0, 1 do
+                Panel(Box, "Element", 3, {
+                    Position = UDim2.new(0, 12, 0, 15 + Line * 18),
+                    Size = UDim2.new(Line == 0 and 0.45 or 0.3, 0, 0, 6),
+                })
+                Panel(Box, Line == Row and Column == 0 and "Accent" or "Element", 5, {
+                    AnchorPoint = Vector2.new(1, 0),
+                    Position = UDim2.new(1, -12, 0, 13 + Line * 18),
+                    Size = UDim2.fromOffset(18, 10),
+                })
+            end
+        end
+    end
+
+    local Line = Panel(Menu, "Dark Text 1", 2, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0, Slim + 14, 0.5, 0),
+        Size = UDim2.fromOffset(3, 30),
+        BackgroundTransparency = 1,
+        ZIndex = 3,
+    })
+
+    local PointerSize = OnPhone and 26 or 58
+    local Pointer = Make("ImageLabel", Stage, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(PointerSize, PointerSize),
+        Image = OnPhone and "" or "rbxasset://textures/Cursors/KeyboardMouse/ArrowFarCursor.png",
+        ImageTransparency = 1,
+        BackgroundColor3 = Theme["Text"],
+        ZIndex = 6,
+    })
+    Round(Pointer, 13)
+    local PointerScale = Make("UIScale", Pointer, {})
+    local Arrows = Icon(Pointer, Icons.Resize, 34, {
+        Position = UDim2.fromScale(0.5, 0.5),
+        ImageTransparency = 1,
+        ZIndex = 7,
+    })
+    local ArrowsScale = Make("UIScale", Arrows, { Scale = 0.5 })
+
+    local function ShowPointer(Shown)
+        Tween(Pointer, Motion.Quick, {
+            [OnPhone and "BackgroundTransparency" or "ImageTransparency"] = Shown and (OnPhone and 0.45 or 0) or 1,
+        })
+    end
+
+    local function ShowArrows(Angle)
+        if OnPhone then
+            return
+        end
+        Arrows.Rotation = Angle or Arrows.Rotation
+        Tween(Pointer, Motion.Quick, { ImageTransparency = Angle and 1 or 0 })
+        Tween(Arrows, Motion.Quick, { ImageTransparency = Angle and 0 or 1 })
+        Tween(ArrowsScale, Motion.Settle, { Scale = Angle and 1 or 0.5 })
+    end
+
+    local function Press(Down)
+        Tween(PointerScale, Motion.Quick, { Scale = Down and 0.84 or 1 })
+    end
+
+    local function At(X, Y)
+        return Corner + UDim2.fromOffset(X, Y)
+    end
+
+    local function Slide(Width)
+        local Shown = Width > Slim
+        Tween(Side, Glide, { Size = UDim2.new(0, Width, 1, -18) })
+        Tween(Body, Glide, { Position = UDim2.fromOffset(Width + 20, 9), Size = UDim2.new(1, -Width - 29, 1, -18) })
+        Tween(Line, Glide, { Position = UDim2.new(0, Width + 14, 0.5, 0) })
+        for Position, Name in Names do
+            Tween(Name, TweenInfo.new(0.35, Sine, Out, 0, false, Shown and 0.3 + Position * 0.03 or 0), { TextTransparency = Shown and 0 or 1 })
+        end
+    end
+
+    return Loop(Stage, function(Pause)
+        ShowPointer(false)
+        Tween(Arrows, Motion.Quick, { ImageTransparency = 1 })
+        Tween(Line, Motion.Quick, { BackgroundTransparency = 1, Size = UDim2.fromOffset(3, 30) })
+        Press(false)
+        Slide(Slim)
+        Tween(Menu, Glide, { Size = UDim2.fromOffset(Small.X, Small.Y) })
+        Pause(1.1)
+
+        Pointer.Position = At(Small.X - 60, Small.Y - 30)
+        ShowPointer(true)
+        Pause(0.25)
+        Tween(Pointer, TweenInfo.new(ReducedMotion and 0 or 0.6, Quint, InOut), { Position = At(Slim + 14, Small.Y / 2) })
+        Pause(0.5)
+        ShowArrows(0)
+        Tween(Line, Motion.Settle, { BackgroundTransparency = 0.3, Size = UDim2.new(0, 3, 1, -50) })
+        Pause(0.55)
+        Press(true)
+        Tween(Line, Motion.Quick, { BackgroundTransparency = 0, BackgroundColor3 = Theme["Accent"] })
+        Pause(0.2)
+        Slide(Open)
+        Tween(Pointer, Glide, { Position = At(Open + 14, Small.Y / 2) })
+        Pause(1.1)
+        Press(false)
+        Tween(Line, Motion.Settle, { BackgroundColor3 = Theme["Dark Text 1"] })
+        Pause(0.7)
+
+        ShowArrows(nil)
+        Tween(Line, Motion.Quick, { BackgroundTransparency = 1, Size = UDim2.fromOffset(3, 30) })
+        Tween(Pointer, TweenInfo.new(ReducedMotion and 0 or 0.7, Quint, InOut), { Position = At(Small.X - 5, Small.Y - 5) })
+        Pause(0.65)
+        ShowArrows(45)
+        Pause(0.5)
+        Press(true)
+        Tween(Edge, Motion.Quick, { Color = Theme["Accent"] })
+        Pause(0.2)
+        Tween(Menu, Glide, { Size = UDim2.fromOffset(Big.X, Big.Y) })
+        Tween(Pointer, Glide, { Position = At(Big.X - 5, Big.Y - 5) })
+        Pause(1.1)
+        Press(false)
+        Tween(Edge, Motion.Settle, { Color = EdgeColor })
+        Pause(1.4)
+    end)
+end
+
 local SearchFeatures = {
     { "Fly", "Main  ›  Movement", Icons.Main },
     { "Speedhack", "Main  ›  Movement", Icons.Main },
@@ -495,7 +698,6 @@ local SearchFeatures = {
 local function BuildSearch(Stage)
     local ClosedWidth = OnPhone and 134 or 104
     local GlassRest = OnPhone and UDim2.new(1, -20, 0, 21) or UDim2.fromOffset(22, 21)
-    local Token = 0
 
     local Row = Panel(Stage, "Background", 14, {
         AnchorPoint = Vector2.new(0.5, 0.5),
@@ -765,34 +967,25 @@ local function BuildSearch(Stage)
         Pause(0.4)
     end
 
-    local function Stop()
-        Token += 1
-    end
-
-    local function Play()
-        Token += 1
-        local Mine = Token
-        local function Pause(Time)
-            task.wait(Time)
-            if Mine ~= Token or not Stage.Parent then
-                coroutine.yield()
-            end
-        end
-        task.spawn(function()
-            while true do
-                PlayOnce(Pause)
-            end
-        end)
-    end
-
-    return Play, Stop
+    return Loop(Stage, PlayOnce)
 end
 
 local HelloText = OnPhone and "Tap the floating Vanta button to open and close the menu." or "Press " .. KeyLabel() .. " to open and close the menu whenever you want."
+local LayoutText = "Drag the line to show the tab names, drag the corner to make the menu bigger."
 local SearchText = OnPhone and "Tap the search icon at the top and type what you want." or "Press CTRL + K and type what you want. It takes you straight there."
 
 local Badge = BuildHello(AddPage(1, "Welcome to Vanta", HelloText))
-local PlaySearch, StopSearch = BuildSearch(AddPage(2, "Find anything", SearchText))
+local Shows = {}
+for Index, Entry in { [2] = { BuildLayout, "Make it fit you", LayoutText }, [3] = { BuildSearch, "Find anything", SearchText } } do
+    local Play, Stop = Entry[1](AddPage(Index, Entry[2], Entry[3]))
+    Shows[Index] = { Play = Play, Stop = Stop }
+end
+
+local function StopShows()
+    for _, Show in Shows do
+        Show.Stop()
+    end
+end
 
 local function HubWindow()
     return Hub and type(Hub.AllPages) == "table" and Hub.AllPages[1] and Hub.AllPages[1].Window
@@ -854,19 +1047,18 @@ local function WaitForSmoothFrames()
 end
 
 local function Go(Index)
-    if Closed or Index == Current then
+    if Closed or Index == Current or Index < 1 or Index > 3 then
         return
     end
     local Direction = Index > Current and 1 or -1
     Current = Index
-    if Index == 2 then
-        PlaySearch()
-    else
-        StopSearch()
+    StopShows()
+    if Shows[Index] then
+        Shows[Index].Play()
     end
     MoveSpring(Shape.Page, Index - 1)
-    ChangeNext(Index == 2 and "Open Vanta" or "Next", Index == 2 and 132 or 116, -14, Direction)
-    ChangeBack(Index == 2 and "Back" or "Skip", 74, Index == 2 and -154 or -138, Direction)
+    ChangeNext(Index == 3 and "Open Vanta" or "Next", Index == 3 and 132 or 116, -14, Direction)
+    ChangeBack(Index > 1 and "Back" or "Skip", 74, Index == 3 and -154 or -138, Direction)
     for Position, Bar in Bars do
         Tween(Bar, Motion.Settle, {
             Size = UDim2.fromOffset(Position == Index and 30 or 14, 4),
@@ -879,7 +1071,7 @@ function Welcome.Destroy()
     if not Gui.Parent then
         return
     end
-    StopSearch()
+    StopShows()
     Closed = true
     for _, Connection in Connections do
         Connection:Disconnect()
@@ -922,7 +1114,7 @@ function Welcome.Finish()
     if type(Welcome.Done) == "function" then
         task.spawn(Welcome.Done)
     end
-    StopSearch()
+    StopShows()
     Shade.Modal = false
 
     local Window = HubWindow()
@@ -962,8 +1154,8 @@ function Welcome.Finish()
 end
 
 local function GoNext()
-    if Current == 1 then
-        Go(2)
+    if Current < 3 then
+        Go(Current + 1)
     else
         Welcome.Finish()
     end
@@ -973,7 +1165,7 @@ local function GoBack()
     if Current == 1 then
         Welcome.Finish()
     else
-        Go(1)
+        Go(Current - 1)
     end
 end
 
@@ -989,9 +1181,9 @@ Connect(UserInputService.InputBegan, function(Input)
         return
     end
     if Input.KeyCode == Enum.KeyCode.Right then
-        Go(2)
+        Go(Current + 1)
     elseif Input.KeyCode == Enum.KeyCode.Left then
-        Go(1)
+        Go(Current - 1)
     end
 end)
 Connect(RunService.RenderStepped, function(Delta)
